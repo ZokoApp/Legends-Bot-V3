@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A121C">
+<title>Legends Bot</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="brand.js"></script>
+<script>
+/* Corre antes de pintar nada: si venimos del login, la pantalla de
+   arranque tiene que estar puesta desde el primer fotograma. Si no,
+   se ve la app un instante y se arruina el efecto. */
+(function () {
+  try {
+    if (sessionStorage.getItem("lb_arranque") === "1" &&
+        ((window.BRAND || {}).arranque || {}).activo !== false) {
+      document.documentElement.className = "arrancando";
+    }
+    sessionStorage.removeItem("lb_arranque");
+  } catch (e) { }
+})();
+</script>
+<style>
+/* ============================================================
+   Los colores salen de brand.js: un script al final del <head>
+   los escribe acá como variables. Lo que sigue solo las usa.
+   ============================================================ */
+:root{
+  --bg:#0A121C; --surface:#131F2E; --line:#25374B;
+  --txt:#EDF2F7; --muted:#8298AE;
+  --brand:#31C08A; --brand2:#4FD3A0; --ink:#04231A; --danger:#F2635A;
+
+  --surface-2:color-mix(in srgb, var(--surface) 70%, #fff 6%);
+  --glass:color-mix(in srgb, var(--surface) 82%, transparent);
+  --r:14px; --r-lg:22px;
+  --font:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+  --sombra:0 18px 40px -18px rgba(0,0,0,.75);
+  --curva:cubic-bezier(.22,1,.36,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:var(--font);background:var(--bg);color:var(--txt);
+  font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+/* ---------- fondo con luces ----------
+   Tres manchas borrosas que se mueven muy despacio. Da profundidad
+   sin imágenes que cargar ni que se puedan romper. */
+.aurora{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.aurora i{
+  position:absolute;display:block;border-radius:50%;
+  filter:blur(90px);opacity:.30;will-change:transform;
+}
+.aurora i{transition:background-color .7s ease}
+.aurora i:nth-child(1){
+  width:52vw;height:52vw;left:-14vw;top:-16vw;
+  background:var(--a1,#31C08A);animation:deriva1 26s var(--curva) infinite alternate;
+}
+.aurora i:nth-child(2){
+  width:44vw;height:44vw;right:-12vw;top:18vh;
+  background:var(--a2,#4CA8F5);opacity:.20;animation:deriva2 32s var(--curva) infinite alternate;
+}
+.aurora i:nth-child(3){
+  width:38vw;height:38vw;left:26vw;bottom:-18vw;
+  background:var(--a3,#C08AF5);opacity:.16;animation:deriva3 38s var(--curva) infinite alternate;
+}
+@keyframes deriva1{to{transform:translate3d(9vw,7vh,0) scale(1.18)}}
+@keyframes deriva2{to{transform:translate3d(-8vw,-6vh,0) scale(1.12)}}
+@keyframes deriva3{to{transform:translate3d(6vw,-9vh,0) scale(1.22)}}
+body.sin-aurora .aurora{display:none}
+
+/* ---------- cabecera ---------- */
+.top{
+  position:sticky;top:0;z-index:20;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 20px;
+  background:color-mix(in srgb,var(--bg) 78%,transparent);
+  backdrop-filter:saturate(140%) blur(14px);
+  border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);
+}
+.marca{display:flex;align-items:center;gap:12px;min-width:0}
+.marca .logo{
+  width:40px;height:40px;border-radius:12px;flex:none;
+  display:grid;place-items:center;
+  background:linear-gradient(145deg,
+    color-mix(in srgb,var(--surface) 92%,#fff 8%), var(--bg));
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--brand) 34%,transparent),
+             0 8px 20px -8px color-mix(in srgb,var(--brand) 55%,transparent);
+  transition:box-shadow .55s ease;
+}
+.marca .logo svg{width:24px;height:24px;color:var(--brand);transition:color .55s ease}
+.marca b{display:block;font-size:15.5px;font-weight:650;letter-spacing:-.2px}
+.marca span{
+  display:block;font-size:12px;color:var(--muted);
+  max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.iconos{display:flex;gap:8px;flex:none}
+.icono{
+  width:40px;height:40px;border-radius:12px;background:var(--glass);
+  border:1px solid var(--line);display:grid;place-items:center;
+  transition:.18s var(--curva);
+}
+.icono svg{width:18px;height:18px;stroke:var(--muted);transition:stroke .18s}
+.icono:hover{border-color:var(--brand);transform:translateY(-1px)}
+.icono:hover svg{stroke:var(--brand)}
+.icono:active{transform:scale(.94)}
+
+/* ---------- contenido ---------- */
+main{padding:22px 20px 28px;max-width:660px;margin:0 auto;
+  min-height:calc(100vh - 70px);display:flex;flex-direction:column}
+.rotulo{
+  font-size:11.5px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+  color:var(--muted);margin-bottom:10px;
+}
+
+/* ---------- selector de empresa ---------- */
+.empresas{
+  display:flex;gap:6px;padding:5px;border-radius:16px;
+  background:var(--glass);border:1px solid var(--line);
+}
+.empresa{
+  flex:1;padding:11px 10px;border-radius:12px;font-weight:600;font-size:14.5px;
+  color:var(--muted);position:relative;transition:.2s var(--curva);
+  display:flex;align-items:center;justify-content:center;gap:8px;
+}
+.empresa .punto{
+  width:8px;height:8px;border-radius:50%;background:currentColor;
+  opacity:.45;transition:.2s;
+}
+.empresa[aria-pressed="true"]{
+  color:var(--txt);
+  background:color-mix(in srgb,var(--ce) 20%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ce) 55%,transparent);
+}
+.empresa[aria-pressed="true"] .punto{
+  background:var(--ce);opacity:1;
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--ce) 22%,transparent);
+}
+.empresa:active{transform:scale(.97)}
+#company{position:absolute;opacity:0;pointer-events:none;width:0;height:0}
+
+/* ---------- tarjetas ---------- */
+.acciones{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:12px}
+.accion{
+  position:relative;overflow:hidden;text-align:left;
+  background:var(--glass);border:1px solid var(--line);border-radius:var(--r-lg);
+  padding:19px 17px 17px;
+  transition:transform .22s var(--curva),border-color .22s,box-shadow .22s;
+  animation:entra .5s var(--curva) both;
+}
+.accion:nth-child(1){animation-delay:.04s}
+.accion:nth-child(2){animation-delay:.09s}
+.accion:nth-child(3){animation-delay:.14s}
+.accion:nth-child(4){animation-delay:.19s}
+@keyframes entra{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+/* el resplandor de color propio de cada tarjeta */
+.accion::before{
+  content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(120% 90% at 18% 0%,
+             color-mix(in srgb,var(--c) 26%,transparent),transparent 62%);
+  opacity:0;transition:opacity .25s;
+}
+.accion:hover{
+  transform:translateY(-3px);
+  border-color:color-mix(in srgb,var(--c) 55%,transparent);
+  box-shadow:var(--sombra),0 0 0 1px color-mix(in srgb,var(--c) 22%,transparent);
+}
+.accion:hover::before{opacity:1}
+.accion:active{transform:translateY(-1px) scale(.985)}
+
+.accion .caja-ico{
+  width:44px;height:44px;border-radius:13px;display:grid;place-items:center;
+  background:color-mix(in srgb,var(--c) 16%,transparent);
+  border:1px solid color-mix(in srgb,var(--c) 30%,transparent);
+  margin-bottom:13px;
+  transition:transform .3s var(--curva),background-color .55s ease,border-color .55s ease;
+}
+.accion:hover .caja-ico{transform:scale(1.08) rotate(-4deg)}
+.accion .caja-ico svg{width:21px;height:21px;stroke:var(--c);transition:stroke .55s ease}
+.accion b{display:block;font-size:15px;font-weight:640;margin-bottom:2px;letter-spacing:-.1px}
+.accion i{display:block;font-style:normal;font-size:12.5px;color:var(--muted);line-height:1.35}
+.accion .flecha{
+  position:absolute;right:15px;top:22px;width:16px;height:16px;stroke:var(--c);
+  opacity:0;transform:translateX(-6px);transition:.25s var(--curva);
+}
+.accion:hover .flecha{opacity:.9;transform:none}
+
+/* ---------- estado ---------- */
+.estado{
+  margin-top:22px;padding:13px 16px;border-radius:var(--r);
+  background:var(--glass);border:1px solid var(--line);
+  font-size:13.5px;color:var(--muted);
+  display:flex;align-items:center;gap:11px;
+}
+.latido{
+  width:9px;height:9px;border-radius:50%;background:var(--brand);flex:none;
+  animation:latir 2.4s ease-in-out infinite;
+}
+@keyframes latir{
+  0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--brand) 55%,transparent)}
+  50%{box-shadow:0 0 0 7px transparent}
+}
+#btnRun,#btnClear{display:none}
+
+.pie{
+  margin-top:auto;padding-top:26px;text-align:center;
+  font-size:11.5px;color:var(--muted);opacity:.6;
+  display:flex;align-items:center;justify-content:center;gap:7px;
+}
+.pie .sep{opacity:.5}
+
+/* ---------- modales ---------- */
+.modal{
+  position:fixed;inset:0;z-index:100;display:none;
+  align-items:flex-end;justify-content:center;
+  background:rgba(4,9,15,.72);backdrop-filter:blur(6px);
+  animation:aparece .2s ease;
+}
+@keyframes aparece{from{opacity:0}to{opacity:1}}
+.caja{
+  background:color-mix(in srgb,var(--surface) 94%,transparent);
+  width:100%;max-width:560px;
+  border-radius:var(--r-lg) var(--r-lg) 0 0;
+  border:1px solid var(--line);border-bottom:none;
+  padding:22px 22px calc(22px + env(safe-area-inset-bottom));
+  max-height:90vh;overflow:auto;box-shadow:var(--sombra);
+  animation:sube .34s var(--curva);
+}
+@keyframes sube{from{transform:translateY(100%)}to{transform:none}}
+.caja-cab{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+.caja-cab h3{font-size:17.5px;font-weight:640;display:flex;align-items:center;gap:10px}
+.caja-cab h3 .chip{
+  width:32px;height:32px;border-radius:10px;display:grid;place-items:center;
+  background:color-mix(in srgb,var(--c,var(--brand)) 16%,transparent);
+  border:1px solid color-mix(in srgb,var(--c,var(--brand)) 30%,transparent);
+}
+.caja-cab h3 .chip svg{width:16px;height:16px;stroke:var(--c,var(--brand))}
+.cerrar{
+  width:34px;height:34px;border-radius:50%;background:var(--surface-2);
+  display:grid;place-items:center;flex:none;transition:.18s;
+}
+.cerrar svg{width:15px;height:15px;stroke:var(--muted)}
+.cerrar:hover{background:var(--danger)}
+.cerrar:hover svg{stroke:#fff}
+
+.campo{margin-bottom:13px}
+.campo label{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.caja input,.caja textarea{
+  width:100%;padding:13px 15px;border-radius:var(--r);
+  background:var(--bg);border:1px solid var(--line);color:var(--txt);
+  outline:none;font-size:16px;transition:border-color .18s,box-shadow .18s;
+}
+.caja input:focus,.caja textarea:focus{
+  border-color:var(--brand);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 18%,transparent);
+}
+/* aviso de campo mal escrito, dentro de la ficha de consulta */
+.campo input.mal{
+  border-color:var(--danger);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--danger) 18%,transparent);
+}
+.aviso-campo{
+  margin:7px 0 0;font-size:12.5px;color:#FFB4AE;
+  display:flex;align-items:center;gap:6px;animation:sacude .34s;
+}
+.pista-campo{margin:7px 0 0;font-size:12.5px;color:var(--muted)}
+@keyframes sacude{
+  10%,90%{transform:translateX(-2px)} 30%,70%{transform:translateX(3px)}
+  50%{transform:translateX(-3px)} 100%{transform:none}
+}
+
+/* los últimos valores usados, para no volver a tipear el RUT */
+.recientes{display:flex;flex-wrap:wrap;gap:7px;margin:-4px 0 14px}
+.recientes .rot{
+  width:100%;font-size:11.5px;color:var(--muted);
+  letter-spacing:.4px;text-transform:uppercase;font-weight:700;margin-bottom:1px;
+}
+.recientes button{
+  padding:7px 12px;border-radius:999px;font-size:13px;
+  background:color-mix(in srgb,var(--brand) 10%,transparent);
+  border:1px solid color-mix(in srgb,var(--brand) 34%,transparent);
+  color:var(--txt);transition:.16s var(--curva);
+}
+.recientes button:hover{
+  background:color-mix(in srgb,var(--brand) 22%,transparent);
+  transform:translateY(-1px);
+}
+.recientes button:active{transform:scale(.96)}
+
+/* «Programar para más tarde»: acción secundaria, sin peso visual */
+.enlace-prog{
+  width:100%;margin-top:9px;padding:11px;border-radius:var(--r);
+  background:transparent;border:1px dashed var(--line);color:var(--muted);
+  font-size:13.5px;display:flex;align-items:center;justify-content:center;gap:8px;
+  transition:.18s var(--curva);
+}
+.enlace-prog svg{width:15px;height:15px;stroke:currentColor}
+.enlace-prog:hover{border-color:var(--brand);color:var(--txt)}
+.enlace-prog.activo{
+  border-style:solid;border-color:var(--brand);
+  color:var(--brand);background:color-mix(in srgb,var(--brand) 9%,transparent);
+}
+
+/* globito con cuántas hay esperando */
+.icono{position:relative}
+.globo{
+  position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;
+  border-radius:999px;background:var(--brand);color:var(--ink);
+  font-size:10.5px;font-weight:800;line-height:17px;text-align:center;
+  box-shadow:0 0 0 2px var(--bg);
+}
+
+/* tarjetas de lo programado */
+.prog{
+  background:var(--bg);border:1px solid var(--line);border-radius:var(--r);
+  padding:13px 15px;margin-bottom:10px;
+}
+.prog-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:5px}
+.prog-modo{font-size:13px;font-weight:650;color:var(--txt)}
+.prog-cuando{
+  font-size:12px;font-weight:700;color:var(--brand);
+  background:color-mix(in srgb,var(--brand) 12%,transparent);
+  padding:3px 9px;border-radius:999px;white-space:nowrap;
+}
+.prog-cuando.listo{color:var(--txt);background:color-mix(in srgb,var(--line) 60%,transparent)}
+.prog-dato{font-size:14px;color:var(--muted);margin-bottom:9px}
+.prog-btns{display:flex;gap:7px;flex-wrap:wrap}
+.prog-btns button{
+  padding:7px 12px;border-radius:9px;font-size:12.5px;
+  background:transparent;border:1px solid var(--line);color:var(--muted);
+}
+.prog-btns button:hover{border-color:var(--brand);color:var(--txt)}
+
+.btn{
+  width:100%;padding:14px;border-radius:var(--r);
+  font-weight:640;font-size:15px;transition:.18s var(--curva);
+  display:flex;align-items:center;justify-content:center;gap:9px;
+}
+.btn svg{width:17px;height:17px}
+.btn:active{transform:scale(.98)}
+.btn-verde{
+  background:linear-gradient(135deg,var(--brand2),var(--brand));color:var(--ink);
+  box-shadow:0 10px 24px -12px color-mix(in srgb,var(--brand) 85%,transparent);
+}
+.btn-verde svg{stroke:var(--ink)}
+.btn-verde:hover{filter:brightness(1.06)}
+.btn-linea{background:var(--surface-2);color:var(--txt);border:1px solid var(--line)}
+.btn-linea svg{stroke:var(--txt)}
+.btn-linea:hover{border-color:var(--brand)}
+.fila{display:flex;gap:10px;margin-top:8px}
+
+#modalText{
+  background:var(--bg);border:1px solid var(--line);border-radius:var(--r);
+  padding:16px;font-family:var(--mono);font-size:13px;
+  line-height:1.7;white-space:pre-wrap;word-break:break-word;
+  max-height:42vh;overflow:auto;margin-bottom:13px;
+}
+#modalText pre{font:inherit;margin:0;white-space:pre-wrap}
+
+/* ---------- la captura ---------- */
+.img-envoltorio{position:relative;margin-bottom:13px;border-radius:var(--r);overflow:hidden}
+.img-envoltorio[hidden]{display:none}
+#modalImg{
+  width:100%;display:block;cursor:zoom-in;
+  border:1px solid var(--line);border-radius:var(--r);
+  transition:transform .4s var(--curva);
+}
+.img-envoltorio:hover #modalImg{transform:scale(1.02)}
+#modalImg[src=""]{display:none}
+.img-pista{
+  position:absolute;right:10px;bottom:10px;pointer-events:none;
+  background:rgba(10,18,28,.86);backdrop-filter:blur(6px);
+  border:1px solid var(--line);border-radius:9px;
+  padding:5px 11px;font-size:11.5px;color:var(--txt);
+  display:flex;align-items:center;gap:6px;
+}
+.img-pista svg{width:13px;height:13px;stroke:var(--brand)}
+
+/* ---------- visor ---------- */
+#visor{position:fixed;inset:0;z-index:9999;display:none;background:rgba(5,9,15,.97);flex-direction:column}
+#visor.abierto{display:flex;animation:aparece .2s ease}
+#visorBarra{
+  flex:none;display:flex;align-items:center;gap:8px;padding:11px 13px;
+  border-bottom:1px solid var(--line);background:rgba(10,18,28,.9);
+}
+#visorBarra .tit{flex:1;min-width:0;color:var(--muted);font-size:12.5px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#visorBarra button,#visorBarra a{
+  flex:none;padding:8px 13px;border-radius:10px;cursor:pointer;
+  background:var(--surface-2);border:1px solid var(--line);
+  color:var(--txt);font-size:13px;text-decoration:none;line-height:1.2;transition:.18s;
+}
+#visorBarra button:hover,#visorBarra a:hover{border-color:var(--brand)}
+#visorLienzo{flex:1;min-height:0;overflow:auto;display:flex;align-items:center;
+  justify-content:center;padding:10px;-webkit-overflow-scrolling:touch}
+#visorImg{display:block;border-radius:10px;max-width:100%;max-height:100%;
+  cursor:zoom-in;user-select:none}
+#visor.real #visorLienzo{display:block}
+#visor.real #visorImg{max-width:none;max-height:none;width:auto;cursor:grab;margin:0 auto}
+#visor.real #visorImg.arrastrando{cursor:grabbing}
+
+/* ---------- historial ---------- */
+#historyList{font-size:14px}
+.hist{
+  padding:13px 14px;border-radius:var(--r);background:var(--bg);
+  border:1px solid var(--line);margin-bottom:10px;transition:border-color .18s;
+}
+.hist:hover{border-color:var(--brand)}
+.hist-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:4px}
+.hist-modo{font-size:13px;font-weight:640;color:var(--brand)}
+.hist-fecha{font-size:11.5px;color:var(--muted);flex:none}
+.hist-dato{font-size:13px;color:var(--txt);font-family:var(--mono);word-break:break-all}
+.hist-nota{font-size:12.5px;color:var(--muted);font-style:italic;margin-top:5px}
+.hist-btns{display:flex;gap:7px;margin-top:10px;flex-wrap:wrap}
+.hist-btns button{
+  padding:7px 13px;border-radius:9px;background:var(--surface-2);
+  border:1px solid var(--line);color:var(--muted);font-size:12.5px;transition:.18s;
+}
+.hist-btns button:hover{border-color:var(--brand);color:var(--txt)}
+.vacio{text-align:center;color:var(--muted);padding:30px 10px;font-size:14px}
+.vacio svg{width:38px;height:38px;stroke:var(--line);margin-bottom:12px}
+
+/* ---------- trabajando ----------
+   Anillo de progreso + los pasos reales de la consulta. Que la espera
+   se entienda la hace bastante más corta. */
+#trabajando{
+  position:fixed;inset:0;z-index:200;display:none;
+  flex-direction:column;align-items:center;justify-content:center;gap:26px;
+  background:rgba(8,15,24,.93);backdrop-filter:blur(8px);padding:30px;
+}
+.anillo{position:relative;width:104px;height:104px;flex:none}
+.anillo svg{width:100%;height:100%;transform:rotate(-90deg)}
+.anillo circle{fill:none;stroke-width:5;stroke-linecap:round}
+.anillo .pista{stroke:var(--line)}
+.anillo .barra{
+  stroke:url(#gradAnillo);stroke-dasharray:295;stroke-dashoffset:295;
+  transition:stroke-dashoffset .9s linear;
+}
+.anillo .centro{
+  position:absolute;inset:0;display:grid;place-items:center;
+  font-size:19px;font-weight:700;color:var(--brand);font-variant-numeric:tabular-nums;
+}
+.pasos{display:flex;flex-direction:column;gap:11px;min-width:230px}
+.paso{
+  display:flex;align-items:center;gap:11px;font-size:14px;color:var(--muted);
+  opacity:.35;transition:.4s var(--curva);
+}
+.paso.activo{opacity:1;color:var(--txt)}
+.paso.hecho{opacity:.72}
+.paso .marca-paso{
+  width:20px;height:20px;border-radius:50%;flex:none;
+  border:2px solid var(--line);display:grid;place-items:center;transition:.3s;
+}
+.paso.activo .marca-paso{border-color:var(--brand);
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--brand) 16%,transparent)}
+.paso.activo .marca-paso::after{
+  content:"";width:7px;height:7px;border-radius:50%;background:var(--brand);
+  animation:latir 1.4s ease-in-out infinite;
+}
+.paso.hecho .marca-paso{border-color:var(--brand);background:var(--brand)}
+.paso.hecho .marca-paso svg{width:13px;height:13px;stroke:var(--ink);stroke-width:3.2}
+
+/* ============ ARRANQUE ============
+   Corre una sola vez, al entrar desde el login. La app ya está armada
+   detrás: cuando la cortina se disuelve, todo está listo. */
+#arranque{
+  position:fixed;inset:0;z-index:500;display:none;
+  flex-direction:column;align-items:center;justify-content:center;gap:30px;
+  background:var(--bg);overflow:hidden;
+}
+html.arrancando #arranque{display:flex}
+html.arrancando body{overflow:hidden}
+
+/* rejilla en perspectiva, como un horizonte */
+#arranque .piso{
+  position:absolute;left:-50%;right:-50%;bottom:-10%;height:70%;
+  background-image:linear-gradient(color-mix(in srgb,var(--brand) 26%,transparent) 1px,transparent 1px),
+                   linear-gradient(90deg,color-mix(in srgb,var(--brand) 26%,transparent) 1px,transparent 1px);
+  background-size:58px 58px;
+  transform:perspective(340px) rotateX(68deg);
+  mask-image:linear-gradient(transparent,#000 62%);
+  -webkit-mask-image:linear-gradient(transparent,#000 62%);
+  opacity:.5;animation:correrPiso 2.6s linear infinite;
+}
+@keyframes correrPiso{to{background-position:0 58px}}
+
+/* ondas que salen del logo */
+#arranque .onda{
+  position:absolute;width:180px;height:180px;border-radius:50%;
+  border:1px solid color-mix(in srgb,var(--brand) 55%,transparent);
+  opacity:0;animation:onda 2.1s var(--curva) infinite;
+}
+#arranque .onda:nth-of-type(2){animation-delay:.7s}
+#arranque .onda:nth-of-type(3){animation-delay:1.4s}
+@keyframes onda{
+  0%{transform:scale(.55);opacity:.55}
+  100%{transform:scale(2.6);opacity:0}
+}
+
+#arranque .nucleo{position:relative;display:grid;place-items:center;width:180px;height:180px}
+#arranque .marcaGrande{
+  width:96px;height:96px;color:var(--brand);
+  filter:drop-shadow(0 0 26px color-mix(in srgb,var(--brand) 70%,transparent));
+  animation:nucleoIn .75s var(--curva) both, pulso 2.2s ease-in-out 1s infinite;
+}
+@keyframes nucleoIn{
+  0%{opacity:0;transform:scale(.5) rotate(-14deg)}
+  65%{opacity:1;transform:scale(1.1) rotate(3deg)}
+  100%{opacity:1;transform:none}
+}
+@keyframes pulso{50%{filter:drop-shadow(0 0 42px color-mix(in srgb,var(--brand) 95%,transparent))}}
+
+/* la línea que barre de lado a lado */
+#arranque .barrido{
+  position:absolute;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--brand),transparent);
+  opacity:.85;animation:barrer 1.5s var(--curva) 2;
+}
+@keyframes barrer{
+  0%{top:12%;opacity:0} 12%{opacity:.9} 88%{opacity:.9} 100%{top:88%;opacity:0}
+}
+
+#arranque .chequeos{
+  position:relative;display:flex;flex-direction:column;gap:10px;
+  font-family:var(--mono);font-size:13px;min-width:250px;
+}
+#arranque .chk{
+  display:flex;align-items:center;gap:10px;color:var(--muted);
+  opacity:0;transform:translateY(6px);
+}
+#arranque .chk.ver{animation:chkIn .45s var(--curva) both}
+@keyframes chkIn{to{opacity:1;transform:none}}
+#arranque .chk .tic{
+  width:16px;height:16px;flex:none;border-radius:50%;
+  border:1.5px solid color-mix(in srgb,var(--brand) 60%,transparent);
+  display:grid;place-items:center;
+}
+#arranque .chk.ver .tic{background:var(--brand);border-color:var(--brand)}
+#arranque .chk .tic svg{width:9px;height:9px;stroke:var(--ink);stroke-width:3.6}
+#arranque .chk.ver{color:var(--txt)}
+
+#arranque .barra{
+  position:relative;width:250px;height:2px;border-radius:2px;
+  background:color-mix(in srgb,var(--line) 90%,transparent);overflow:hidden;
+}
+#arranque .barra i{
+  position:absolute;inset:0;transform-origin:left;transform:scaleX(0);
+  background:linear-gradient(90deg,var(--brand2),var(--brand));
+}
+#arranque.listo{animation:disolver .55s var(--curva) forwards}
+@keyframes disolver{to{opacity:0;transform:scale(1.05);visibility:hidden}}
+
+@media(min-width:560px){
+  .modal{align-items:center;padding:20px}
+  .caja{border-radius:var(--r-lg);border-bottom:1px solid var(--line)}
+  @keyframes sube{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}
+}
+@media(max-width:380px){
+  .acciones{grid-template-columns:1fr}
+}
+
+/* Quien pidió menos movimiento, menos movimiento. */
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
+    transition-duration:.01ms !important}
+  .aurora{display:none}
+  #arranque .piso,#arranque .onda,#arranque .barrido{display:none}
+}
+</style>
+</head>
+<body>
+
+<!-- fondo -->
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<!-- ============ figuras ============
+     Un solo lugar para los iconos. Se pintan con el color que les
+     toque porque usan currentColor/stroke heredado. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gradAnillo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4FD3A0"/><stop offset="1" stop-color="#31C08A"/>
+    </linearGradient>
+    <symbol id="i-logo" viewBox="0 0 512 512">
+      <path d="M150 330a112 112 0 1 1 212-52" fill="none" stroke="currentColor"
+            stroke-opacity=".38" stroke-width="30" stroke-linecap="round"/>
+      <path d="M286 118 186 274h62l-30 128 108-164h-64z" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-plata" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+    </symbol>
+    <symbol id="i-tubo" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 2v6.5L4.8 17a3 3 0 0 0 2.6 4.5h9.2A3 3 0 0 0 19.2 17L15 8.5V2M8 2h8M7.5 14h9"/>
+    </symbol>
+    <symbol id="i-calendario" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>
+      <circle cx="8.5" cy="15" r="1.3" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-recibo" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 3h14v18l-2.3-1.6L14.4 21 12 19.4 9.6 21 7.3 19.4 5 21z"/>
+      <path d="M9 8h6M9 12h6"/>
+    </symbol>
+    <symbol id="i-reloj" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>
+    </symbol>
+    <symbol id="i-salir" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.8v8.4"/><path d="M7.1 5.9a8 8 0 1 0 9.8 0"/>
+    </symbol>
+    <symbol id="i-cerrar" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round">
+      <path d="M6 6l12 12M18 6L6 18"/>
+    </symbol>
+    <symbol id="i-flecha" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 12h13M12 6l6 6-6 6"/>
+    </symbol>
+    <symbol id="i-lupa" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round">
+      <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/>
+    </symbol>
+    <symbol id="i-pdf" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+      <path d="M14 3v5h5M9 14h6M9 17h4"/>
+    </symbol>
+    <symbol id="i-wa" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3.5 20.5l1.7-5A8.4 8.4 0 1 1 21 11.5z"/>
+    </symbol>
+    <symbol id="i-zoom" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round">
+      <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8M11 8.4v5.2M8.4 11h5.2"/>
+    </symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 12.5l4.5 4.5L19 7"/>
+    </symbol>
+    <symbol id="i-vacio" viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/>
+      <path d="M8 10h8M8 14h5"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="marca">
+    <span class="logo" id="logoMarca" aria-hidden="true">
+      <svg><use href="#i-logo"/></svg>
+    </span>
+    <div>
+      <b id="nombreMarca">Legends Bot</b>
+      <span id="quien">—</span>
+    </div>
+  </div>
+  <div class="iconos">
+    <button class="icono" id="icoProg" onclick="abrirProgramadas()"
+            title="Programadas" aria-label="Programadas" hidden>
+      <svg><use href="#i-calendario"/></svg>
+      <span class="globo" id="progCuenta">0</span>
+    </button>
+    <button class="icono" onclick="openHistory()" title="Historial" aria-label="Historial">
+      <svg><use href="#i-reloj"/></svg>
+    </button>
+    <button class="icono" onclick="salir()" title="Salir" aria-label="Salir">
+      <svg><use href="#i-salir"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <div class="rotulo">Empresa</div>
+  <div class="empresas" id="empresas" role="group" aria-label="Empresa"></div>
+  <select id="company" tabindex="-1" aria-hidden="true"></select>
+
+  <div class="rotulo" style="margin-top:26px">¿Qué querés consultar?</div>
+  <div class="acciones" id="acciones"></div>
+
+  <div class="estado">
+    <span class="latido"></span>
+    <span id="statusText">Conectado a Legends Bot</span>
+  </div>
+
+  <footer class="pie">
+    <span id="pieTxt">Legends Bot</span>
+    <span class="sep">·</span>
+    <span id="pieEmpresa">VTR</span>
+  </footer>
+</main>
+
+<!-- app.js los necesita, pero no se ven -->
+<input type="hidden" id="mode">
+<input type="hidden" id="address">
+<input type="hidden" id="comuna">
+<input type="hidden" id="rut">
+<button id="btnRun"></button>
+<button id="btnClear"></button>
+
+<!-- ---------- pedir los datos ---------- -->
+<div class="modal" id="modeModal">
+  <div class="caja">
+    <div class="caja-cab">
+      <h3 id="modeTitle">Consulta</h3>
+      <button class="cerrar" onclick="closeMode()" aria-label="Cerrar">
+        <svg><use href="#i-cerrar"/></svg>
+      </button>
+    </div>
+    <div id="modeBody"></div>
+
+    <!-- programar: oculto hasta que se pide -->
+    <div class="campo" id="cuandoCampo" hidden>
+      <label for="m_cuando">¿Cuándo la corro?</label>
+      <input id="m_cuando" type="datetime-local">
+      <p class="pista-campo">
+        La máquina con Andes tiene que estar prendida a esa hora.
+      </p>
+    </div>
+
+    <button class="btn btn-verde" id="btnConsultar" onclick="runFromModal()">
+      <svg><use href="#i-lupa"/></svg> Consultar
+    </button>
+    <button class="enlace-prog" id="btnProgramar" onclick="alternarProgramar()">
+      <svg><use href="#i-reloj"/></svg> <span>Programar para más tarde</span>
+    </button>
+  </div>
+</div>
+
+<!-- ---------- consultas programadas ---------- -->
+<div class="modal" id="progModal">
+  <div class="caja">
+    <div class="caja-cab">
+      <h3>Programadas</h3>
+      <button class="cerrar" onclick="cerrarProgramadas()" aria-label="Cerrar">
+        <svg><use href="#i-cerrar"/></svg>
+      </button>
+    </div>
+    <div id="progList"></div>
+  </div>
+</div>
+
+<!-- ---------- resultado ---------- -->
+<div class="modal" id="resultModal">
+  <div class="caja">
+    <div class="caja-cab">
+      <h3>Resultado</h3>
+      <button class="cerrar" onclick="closeResultModal()" aria-label="Cerrar">
+        <svg><use href="#i-cerrar"/></svg>
+      </button>
+    </div>
+    <div id="modalText"></div>
+    <div class="img-envoltorio" id="imgEnvoltorio" hidden>
+      <img id="modalImg" src="" alt="Captura de Andes" onclick="abrirVisor()">
+      <span class="img-pista"><svg><use href="#i-zoom"/></svg> Tocá para agrandar</span>
+    </div>
+    <div class="fila">
+      <button class="btn btn-linea" onclick="downloadPDF()">
+        <svg><use href="#i-pdf"/></svg> PDF
+      </button>
+      <button class="btn btn-verde" onclick="shareWhatsApp()">
+        <svg><use href="#i-wa"/></svg> WhatsApp
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ---------- historial ---------- -->
+<div class="modal" id="historyModal">
+  <div class="caja">
+    <div class="caja-cab">
+      <h3>Historial</h3>
+      <button class="cerrar" onclick="closeHistory()" aria-label="Cerrar">
+        <svg><use href="#i-cerrar"/></svg>
+      </button>
+    </div>
+    <div id="historyList"></div>
+  </div>
+</div>
+
+<!-- ---------- nota ---------- -->
+<div class="modal" id="noteModal">
+  <div class="caja">
+    <div class="caja-cab">
+      <h3>Nota</h3>
+      <button class="cerrar" onclick="closeNote()" aria-label="Cerrar">
+        <svg><use href="#i-cerrar"/></svg>
+      </button>
+    </div>
+    <textarea id="noteText" rows="4" placeholder="Escribí una nota para esta consulta…"></textarea>
+    <button class="btn btn-verde" onclick="saveNote()">Guardar</button>
+  </div>
+</div>
+
+<!-- ---------- trabajando ---------- -->
+<div id="trabajando">
+  <div class="anillo">
+    <svg viewBox="0 0 104 104">
+      <circle class="pista" cx="52" cy="52" r="47"/>
+      <circle class="barra" id="anilloBarra" cx="52" cy="52" r="47"/>
+    </svg>
+    <div class="centro" id="anilloSeg">0s</div>
+  </div>
+  <div class="pasos" id="pasos"></div>
+</div>
+
+<!-- ---------- arranque ---------- -->
+<div id="arranque">
+  <span class="piso"></span>
+  <span class="barrido"></span>
+  <div class="nucleo">
+    <span class="onda"></span><span class="onda"></span><span class="onda"></span>
+    <svg class="marcaGrande"><use href="#i-logo"/></svg>
+  </div>
+  <div class="chequeos" id="chequeos"></div>
+  <div class="barra"><i id="barraArranque"></i></div>
+</div>
+
+<!-- ---------- visor ---------- -->
+<div id="visor">
+  <div id="visorBarra">
+    <span class="tit">Captura de Andes</span>
+    <button id="visorZoom" onclick="alternarZoom()">Tamaño real</button>
+    <a id="visorAbrir" href="#" target="_blank" rel="noopener">Abrir</a>
+    <button onclick="cerrarVisor()" aria-label="Cerrar">✕</button>
+  </div>
+  <div id="visorLienzo"><img id="visorImg" src="" alt="Captura de Andes"></div>
+</div>
+
+<script>
+/* ============================================================
+   Todo lo de abajo se arma desde brand.js. Para cambiar marca,
+   colores, empresas o tarjetas no hace falta tocar este archivo.
+   ============================================================ */
+const B = window.BRAND || {};
+
+/* ---------- colores ---------- */
+(function pintarMarca() {
+  const c = B.colores || {}, r = document.documentElement.style;
+  const mapa = { fondo:"--bg", superficie:"--surface", linea:"--line", texto:"--txt",
+                 apagado:"--muted", acento:"--brand", acento2:"--brand2",
+                 tinta:"--ink", peligro:"--danger" };
+  Object.keys(mapa).forEach(k => { if (c[k]) r.setProperty(mapa[k], c[k]); });
+  if (c.fondo) {
+    const m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute("content", c.fondo);
+  }
+  if (B.fondoAnimado === false) document.body.classList.add("sin-aurora");
+  if (B.nombre) { document.getElementById("nombreMarca").textContent = B.nombre;
+                  document.title = B.nombre; }
+  if (B.pie)    document.getElementById("pieTxt").textContent = B.pie;
+})();
+
+/* ---------- empresas ----------
+   Botones a la vista, <select> escondido: app.js sigue leyendo
+   company.value como siempre, sin enterarse del cambio. */
+(function armarEmpresas() {
+  const cont = document.getElementById("empresas");
+  const sel  = document.getElementById("company");
+  const lista = B.empresas || [{ id:"VTR", nombre:"VTR", color:"#31C08A" }];
+
+  lista.forEach((e, i) => {
+    sel.insertAdjacentHTML("beforeend",
+      '<option value="' + e.id + '">' + e.nombre + '</option>');
+    const b = document.createElement("button");
+    b.className = "empresa";
+    b.type = "button";
+    b.style.setProperty("--ce", e.color || "var(--brand)");
+    b.dataset.id = e.id;
+    b.setAttribute("aria-pressed", i === 0 ? "true" : "false");
+    b.innerHTML = '<span class="punto"></span>' + e.nombre;
+    b.onclick = () => elegirEmpresa(e.id);
+    cont.appendChild(b);
+  });
+  if (lista[0]) sel.value = lista[0].id;
+})();
+
+function elegirEmpresa(id) {
+  document.getElementById("company").value = id;
+  document.querySelectorAll(".empresa").forEach(b =>
+    b.setAttribute("aria-pressed", String(b.dataset.id === id)));
+
+  const e = (B.empresas || []).find(x => x.id === id) || { nombre: id };
+  const pie = document.getElementById("pieEmpresa");
+  if (pie) { pie.textContent = e.nombre; pie.style.color = e.color || ""; }
+  aplicarTema(e);
+}
+
+/* La app entera se viste de la marca elegida: acento, luces del fondo
+   y el color de cada tarjeta. Sin recargar nada: son variables CSS y
+   la transición la hace el navegador. */
+function aplicarTema(e) {
+  const t = (e && e.tema) || {};
+  const r = document.documentElement.style;
+
+  if (t.acento)  r.setProperty("--brand",  t.acento);
+  if (t.acento2) r.setProperty("--brand2", t.acento2);
+  if (t.tinta)   r.setProperty("--ink",    t.tinta);
+
+  const luces = t.aurora || [];
+  ["--a1", "--a2", "--a3"].forEach((v, i) => { if (luces[i]) r.setProperty(v, luces[i]); });
+
+  /* Un color por tarjeta. Si la empresa no trae paleta, cada tarjeta
+     se queda con el color que tenga puesto en acciones. */
+  const paleta = t.paleta || [];
+  document.querySelectorAll(".accion").forEach((el, i) => {
+    const c = paleta[i] || ((B.acciones || [])[i] || {}).color;
+    if (c) el.style.setProperty("--c", c);
+  });
+
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && (B.colores || {}).fondo) meta.setAttribute("content", B.colores.fondo);
+}
+/* app.js avisa por "change" cuando repite una consulta del historial */
+document.getElementById("company").addEventListener("change", e => elegirEmpresa(e.target.value));
+
+/* ---------- tarjetas ---------- */
+(function armarAcciones() {
+  const cont = document.getElementById("acciones");
+  (B.acciones || []).forEach(a => {
+    const b = document.createElement("button");
+    b.className = "accion";
+    b.type = "button";
+    b.style.setProperty("--c", a.color || "var(--brand)");
+    b.onclick = () => openMode(a.modo);
+    b.innerHTML =
+      '<span class="caja-ico"><svg><use href="#i-' + a.icono + '"/></svg></span>' +
+      '<b>' + a.titulo + '</b><i>' + a.sub + '</i>' +
+      '<svg class="flecha"><use href="#i-flecha"/></svg>';
+    cont.appendChild(b);
+  });
+})();
+
+/* Recién acá: el tema pinta las tarjetas, así que tienen que existir. */
+(function temaInicial() {
+  const primera = (B.empresas || [])[0];
+  if (primera) elegirEmpresa(primera.id);
+})();
+
+/* ---------- sesión ---------- */
+let user = {};
+try { user = JSON.parse(localStorage.getItem("legends_user") || "{}"); } catch (e) { user = {}; }
+if (!user || !user.email) window.location.href = "login.html";
+else document.getElementById("quien").textContent = user.nombre || user.email;
+
+function salir() {
+  localStorage.removeItem("legends_user");
+  window.location.href = "login.html";
+}
+
+/* ---------- consultas programadas ----------
+   Al abrir la app, y cada minuto mientras esté a la vista: ver cuántas
+   esperan y levantar las que ya terminaron mientras no mirabas. */
+setTimeout(() => { try { revisarProgramadas(); } catch (e) { } }, 1200);
+setInterval(() => {
+  if (document.hidden) return;              // en segundo plano no hace falta
+  try { revisarProgramadas(); } catch (e) { }
+}, 60 * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { try { revisarProgramadas(); } catch (e) { } }
+});
+
+/* ---------- la espera ----------
+   La consulta tarda entre 10 y 20 segundos. En vez de una rueda que
+   gira sin decir nada, se muestra en qué anda y cuánto lleva. */
+let relojTrabajo = null;
+
+function showWorkMode() {
+  const pasos = B.pasos || [{ seg: 0, txt: "Consultando…" }];
+  const cont = document.getElementById("pasos");
+  cont.innerHTML = pasos.map((p, i) =>
+    '<div class="paso" data-seg="' + p.seg + '" data-i="' + i + '">' +
+      '<span class="marca-paso"><svg><use href="#i-ok"/></svg></span>' + p.txt +
+    '</div>').join("");
+
+  document.getElementById("trabajando").style.display = "flex";
+
+  const t0 = Date.now();
+  const barra = document.getElementById("anilloBarra");
+  const seg = document.getElementById("anilloSeg");
+  const ESPERADO = 22;   // segundos típicos de una consulta
+
+  clearInterval(relojTrabajo);
+  const tic = () => {
+    const s = (Date.now() - t0) / 1000;
+    seg.textContent = Math.floor(s) + "s";
+    /* El anillo se acerca al final sin llegar nunca: si se pasa del
+       tiempo esperado, avanza cada vez más lento en vez de mentir. */
+    const avance = 1 - Math.exp(-s / ESPERADO);
+    barra.style.strokeDashoffset = String(295 * (1 - avance * .97));
+
+    const items = cont.querySelectorAll(".paso");
+    let activo = 0;
+    items.forEach((el, i) => { if (s >= +el.dataset.seg) activo = i; });
+    items.forEach((el, i) => {
+      el.classList.toggle("activo", i === activo);
+      el.classList.toggle("hecho", i < activo);
+    });
+  };
+  tic();
+  relojTrabajo = setInterval(tic, 250);
+}
+
+function hideWorkMode() {
+  clearInterval(relojTrabajo);
+  relojTrabajo = null;
+  document.getElementById("trabajando").style.display = "none";
+}
+
+/* ---------- visor de la captura ----------
+   La captura de Andes es ancha: adentro del modal se lee mal. Acá va
+   a pantalla completa, ajustada o a tamaño real para arrastrarla. */
+function abrirVisor() {
+  const src = document.getElementById("modalImg").getAttribute("src");
+  if (!src) return;
+  document.getElementById("visorImg").src = src;
+  document.getElementById("visorAbrir").href = src;
+  const v = document.getElementById("visor");
+  v.classList.remove("real");
+  v.classList.add("abierto");
+  document.getElementById("visorZoom").textContent = "Tamaño real";
+  document.body.style.overflow = "hidden";
+}
+
+function cerrarVisor() {
+  document.getElementById("visor").classList.remove("abierto", "real");
+  document.body.style.overflow = "";
+}
+
+function alternarZoom() {
+  const v = document.getElementById("visor");
+  const real = v.classList.toggle("real");
+  document.getElementById("visorZoom").textContent = real ? "Ajustar" : "Tamaño real";
+  if (real) {
+    const l = document.getElementById("visorLienzo");
+    l.scrollLeft = (l.scrollWidth - l.clientWidth) / 2;
+  }
+}
+
+(function arrastrarVisor() {
+  const l = document.getElementById("visorLienzo");
+  const img = document.getElementById("visorImg");
+  let arrastrando = false, x0 = 0, y0 = 0, sx = 0, sy = 0;
+
+  img.addEventListener("mousedown", e => {
+    if (!document.getElementById("visor").classList.contains("real")) return;
+    arrastrando = true; img.classList.add("arrastrando");
+    x0 = e.clientX; y0 = e.clientY; sx = l.scrollLeft; sy = l.scrollTop;
+    e.preventDefault();
+  });
+  window.addEventListener("mousemove", e => {
+    if (!arrastrando) return;
+    l.scrollLeft = sx - (e.clientX - x0);
+    l.scrollTop  = sy - (e.clientY - y0);
+  });
+  window.addEventListener("mouseup", () => {
+    arrastrando = false; img.classList.remove("arrastrando");
+  });
+  img.addEventListener("click", () => {
+    if (!document.getElementById("visor").classList.contains("real")) alternarZoom();
+  });
+})();
+
+/* Cerrar un modal por su función propia y no a lo bruto: el resultado,
+   por ejemplo, tiene que volver al historial si vino de ahí. */
+function cerrarModal(m) {
+  const cierres = {
+    resultModal: () => closeResultModal(),
+    historyModal: () => closeHistory(),
+    noteModal:   () => closeNote(),
+    modeModal:   () => closeMode(),
+    progModal:   () => cerrarProgramadas()
+  };
+  const f = cierres[m.id];
+  if (f) f(); else m.style.display = "none";
+}
+
+document.addEventListener("keydown", e => {
+  const v = document.getElementById("visor");
+  if (v.classList.contains("abierto")) {
+    if (e.key === "Escape") cerrarVisor();
+    if (e.key === " ") { e.preventDefault(); alternarZoom(); }
+    return;
+  }
+  if (e.key !== "Escape") return;
+  /* Solo el de más arriba, para no cerrar todo de un saque */
+  const abiertos = [...document.querySelectorAll(".modal")]
+    .filter(m => m.style.display === "flex");
+  if (abiertos.length) cerrarModal(abiertos[abiertos.length - 1]);
+});
+
+/* Cerrar tocando el fondo */
+document.querySelectorAll(".modal").forEach(m => {
+  m.addEventListener("click", e => { if (e.target === m) cerrarModal(m); });
+});
+
+/* ---------- arranque ----------
+   Las líneas aparecen repartidas en el tiempo que dure la secuencia, y
+   la barra avanza en paralelo. Se puede saltear tocando la pantalla. */
+(function arranque() {
+  if (!document.documentElement.classList.contains("arrancando")) return;
+
+  const cfg = (B.arranque || {});
+  const total = cfg.duracion || 2600;
+  const lineas = cfg.lineas || ["Cargando"];
+  const cont = document.getElementById("chequeos");
+
+  cont.innerHTML = lineas.map(t =>
+    '<div class="chk"><span class="tic"><svg><use href="#i-ok"/></svg></span>' + t + '</div>'
+  ).join("");
+
+  const items = cont.querySelectorAll(".chk");
+  const hueco = (total - 700) / lineas.length;
+  const relojes = [];
+  items.forEach((el, i) => {
+    relojes.push(setTimeout(() => el.classList.add("ver"), 260 + i * hueco));
+  });
+
+  const barra = document.getElementById("barraArranque");
+  requestAnimationFrame(() => {
+    barra.style.transition = "transform " + (total - 400) + "ms cubic-bezier(.3,.9,.3,1)";
+    barra.style.transform = "scaleX(1)";
+  });
+
+  let cerrado = false;
+  function terminar() {
+    if (cerrado) return;
+    cerrado = true;
+    relojes.forEach(clearTimeout);
+    const cortina = document.getElementById("arranque");
+    cortina.classList.add("listo");
+    setTimeout(() => {
+      document.documentElement.classList.remove("arrancando");
+      cortina.classList.remove("listo");
+    }, 560);
+  }
+
+  relojes.push(setTimeout(terminar, total));
+  ["click", "touchstart", "keydown"].forEach(ev =>
+    document.getElementById("arranque").addEventListener(ev, terminar, { once: true }));
+})();
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("service-worker.js").catch(() => {});
+}
+</script>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Legends Bot · Captura</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; padding: 16px;
+    background: #0E1725; color: #EDF2F7;
+    font: 14px/1.5 system-ui, "Segoe UI", sans-serif;
+  }
+  h1 { font-size: 15px; margin: 0 0 4px; letter-spacing: .3px; }
+  .sub { margin: 0 0 12px; color: #93A4B8; font-size: 12.5px; }
+  .fila { display: flex; gap: 8px; }
+  button {
+    background: #31C08A; color: #04231A; border: none; border-radius: 9px;
+    padding: 11px 16px; font: 600 13px system-ui, sans-serif; cursor: pointer;
+    flex: 1;
+  }
+  button.linea {
+    background: #1B2A3D; color: #EDF2F7; border: 1px solid #2A3E56;
+  }
+  button:disabled { background: #24384A; color: #6C8098; cursor: default; }
+  #estado {
+    margin-top: 12px; padding: 10px 12px; border-radius: 9px;
+    background: #131F2E; border-left: 4px solid #31C08A; font-size: 12.5px;
+  }
+  #estado.err  { border-left-color: #F2635A; }
+  #estado.aviso{ border-left-color: #E8B84B; }
+  #alerta {
+    display: none; margin-top: 12px; padding: 12px;
+    border-radius: 9px; background: #3A1D1B; border: 1px solid #7A2F2A;
+    font-size: 13px; line-height: 1.45;
+  }
+  #alerta.ver { display: block; }
+  #alerta b { color: #FFB4AE; }
+  .previo {
+    margin-top: 12px; border: 1px solid #25374B; border-radius: 8px;
+    overflow: hidden; background: #060B12; display: none;
+  }
+  .previo.ver { display: block; }
+  .previo video { display: block; width: 100%; }
+  .previo .pie {
+    padding: 6px 9px; font-size: 11.5px; color: #6C8098;
+    border-top: 1px solid #25374B;
+  }
+  .ayuda { margin-top: 12px; color: #6C8098; font-size: 11.5px; line-height: 1.5; }
+  .ayuda b { color: #93A4B8; }
+</style>
+</head>
+<body>
+
+<h1>Legends Bot · captura de Andes</h1>
+<p class="sub">Dejá esta ventanita abierta. Saca la foto de Andes en cada consulta.</p>
+
+<div class="fila">
+  <button id="btn">Compartir pantalla</button>
+  <button id="btnCambiar" class="linea" style="display:none">Cambiar</button>
+</div>
+
+<div id="alerta">
+  <b>Ojo: esto no parece Andes.</b><br>
+  Seguro compartiste la pestaña de <b>DevTools</b>, que está justo arriba en la
+  lista. Tocá <b>Cambiar</b> y elegí la que dice <b>Todos los pedidos de ventas</b>.
+</div>
+
+<div id="estado">Esperando que compartas la pestaña de Andes.</div>
+
+<div class="previo" id="previo">
+  <video id="vista" muted playsinline></video>
+  <div class="pie">Esto es lo que se está capturando</div>
+</div>
+
+<p class="ayuda">
+  En la lista de Chrome elegí la pestaña <b>Todos los pedidos de ventas</b>.<br>
+  <b>No</b> la que empieza con “DevTools”, y <b>no</b> “Toda la pantalla”.
+</p>
+
+<script>
+(function () {
+  var stream = null, video = null, superficie = "";
+  var $btn     = document.getElementById("btn");
+  var $cambiar = document.getElementById("btnCambiar");
+  var $est     = document.getElementById("estado");
+  var $alerta  = document.getElementById("alerta");
+  var $previo  = document.getElementById("previo");
+  var $vista   = document.getElementById("vista");
+
+  function decir(txt, clase) {
+    $est.textContent = txt;
+    $est.className = clase || "";
+  }
+
+  function avisar(msg) {
+    try { if (window.opener && !window.opener.closed) window.opener.postMessage(msg, "*"); }
+    catch (e) { /* el opener puede haberse ido */ }
+  }
+
+  function soltar() {
+    if (stream) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
+    stream = null; video = null; superficie = "";
+    $vista.srcObject = null;
+    $previo.classList.remove("ver");
+    $cambiar.style.display = "none";
+    $btn.disabled = false;
+    $btn.textContent = "Compartir pantalla";
+  }
+
+  /* El worker pinta un recuadro verde fijo abajo a la derecha de Andes.
+     Si en la foto no aparece ese verde, lo que se compartió no es Andes. */
+  function pareceAndes() {
+    if (!video || !video.videoWidth) return null;
+    var w = video.videoWidth, h = video.videoHeight;
+    var rw = Math.min(460, w), rh = Math.min(110, h);
+    var c = document.createElement("canvas");
+    c.width = rw; c.height = rh;
+    var ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(video, w - rw, h - rh, rw, rh, 0, 0, rw, rh);
+    var d;
+    try { d = ctx.getImageData(0, 0, rw, rh).data; } catch (e) { return null; }
+    var n = 0;
+    for (var i = 0; i < d.length; i += 4) {
+      if (Math.abs(d[i] - 49) < 46 && Math.abs(d[i + 1] - 192) < 46 && Math.abs(d[i + 2] - 138) < 46) n++;
+    }
+    return n > 25;
+  }
+
+  async function pedir() {
+    soltar();
+    $alerta.classList.remove("ver");
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: 2, displaySurface: "browser" },
+        audio: false,
+        selfBrowserSurface: "exclude",   // que no se ofrezca a sí misma
+        surfaceSwitching: "include"      // botón de Chrome para cambiar sin re-permiso
+      });
+
+      video = document.createElement("video");
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      await video.play();
+
+      $vista.srcObject = stream;
+      $vista.play().catch(function () {});
+      $previo.classList.add("ver");
+
+      stream.getVideoTracks()[0].addEventListener("ended", function () {
+        soltar();
+        decir("Dejaste de compartir. El bot vuelve a la tarjeta de datos.", "err");
+        avisar({ lb: "captura-cortada" });
+      });
+
+      $btn.disabled = true;
+      $btn.textContent = "Compartiendo";
+      $cambiar.style.display = "block";
+
+      var tipo = "";
+      try { tipo = stream.getVideoTracks()[0].getSettings().displaySurface || ""; } catch (e) {}
+      superficie = tipo;
+
+      decir("Listo. Comprobando que sea Andes…");
+      avisar({ lb: "captura-lista", surface: tipo });
+
+      // darle un segundo a que el video traiga el primer fotograma
+      setTimeout(function () {
+        var ok = pareceAndes();
+        if (ok === false) {
+          $alerta.classList.add("ver");
+          decir("Lo compartido no parece Andes. Tocá «Cambiar».", "err");
+        } else if (tipo && tipo !== "browser") {
+          decir("Estás compartiendo " +
+                (tipo === "monitor" ? "toda la pantalla" : "una ventana") +
+                ". Anda, pero conviene la pestaña de Andes.", "aviso");
+        } else {
+          decir("Listo. Es Andes. Ya puedo sacar la foto en cada consulta.");
+        }
+      }, 1400);
+
+    } catch (e) {
+      soltar();
+      decir("No se compartió la pantalla: " + (e && e.message ? e.message : e), "err");
+    }
+  }
+
+  $btn.addEventListener("click", pedir);
+  $cambiar.addEventListener("click", pedir);
+
+  function frame() {
+    if (!stream || !video || !video.videoWidth) return null;
+    var c = document.createElement("canvas");
+    c.width = video.videoWidth;
+    c.height = video.videoHeight;
+    c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.92);
+  }
+
+  // el worker (la pestaña de Andes) pide un fotograma
+  window.addEventListener("message", function (e) {
+    var d = e.data;
+    if (!d || d.lb !== "dame-frame") return;
+    if (window.opener && e.source !== window.opener) return; // solo el que la abrió
+
+    var dataUrl = null, ok = null;
+    try { ok = pareceAndes(); dataUrl = frame(); }
+    catch (err) { decir("Error al sacar la foto: " + err.message, "err"); }
+
+    if (dataUrl) {
+      if (ok === false) {
+        $alerta.classList.add("ver");
+        decir("Mandé la foto, pero no parece Andes. Tocá «Cambiar».", "err");
+      } else {
+        decir("Foto enviada · " + new Date().toLocaleTimeString());
+      }
+    }
+
+    try { e.source.postMessage({ lb: "captura-frame", dataUrl: dataUrl, andes: ok, surface: superficie }, e.origin || "*"); }
+    catch (err) { /* nada que hacer */ }
+  });
+
+  if (!window.opener) {
+    decir("Abrí esta ventana desde el bot de Andes, no a mano.", "err");
+  }
+})();
+</script>
+</body>
+</html>
